@@ -1,9 +1,6 @@
-# Weryfikacja w CI: backend i frontend z obrazów pobranych z rejestru
+# Weryfikacja w CI: backend i frontend z obrazów pobranych z rejestru zamiast budowania z repozytorium
 services:
   backend:
-    build: !reset null
-    image: ${BACKEND_IMAGE:?Ustaw BACKEND_IMAGE}
-
+    image: ${BACKEND_IMAGE}
   frontend:
-    build: !reset null
-    image: ${FRONTEND_IMAGE:?Ustaw FRONTEND_IMAGE}
+    image: ${FRONTEND_IMAGE}

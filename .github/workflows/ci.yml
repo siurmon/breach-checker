@@ -4,9 +4,11 @@ on:
   push:
     branches: [main]
 
+# Domyślnie GITHUB_TOKEN może tylko czytać repozytorium - więcej dostaje tylko job, który tego potrzebuje
 permissions:
   contents: read
 
+# Baza w CI istnieje kilka minut i zawiera tylko próbkę - to nie są prawdziwe sekrety
 env:
   POSTGRES_DB: breachdb
   POSTGRES_USER: breach
@@ -39,7 +41,7 @@ jobs:
         run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
       - name: Budowanie obrazu produkcyjnego
         run: docker build -t "$IMAGE:$GITHUB_SHA" backend
-      - name: Publikacja
+      - name: Publikacja (tylko tag commita - latest dopiero po weryfikacji)
         run: docker push "$IMAGE:$GITHUB_SHA"
 
   build-frontend:
@@ -53,9 +55,9 @@ jobs:
         run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/breach-checker-frontend" >> "$GITHUB_ENV"
       - name: Logowanie do GHCR
         run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-      - name: Budowanie obrazu produkcyjnego frontendu
+      - name: Budowanie obrazu produkcyjnego (etap lint z htmlhint jest bramką jakości)
         run: docker build -t "$IMAGE:$GITHUB_SHA" frontend
-      - name: Publikacja
+      - name: Publikacja (tylko tag commita - latest dopiero po weryfikacji)
         run: docker push "$IMAGE:$GITHUB_SHA"
 
   verify:
@@ -65,6 +67,7 @@ jobs:
       contents: read
       packages: read
     env:
+      # Bez docker-compose.override.yml (konfiguracja produkcyjna) + backend i frontend z rejestru
       COMPOSE_FILE: docker-compose.yml:docker-compose.ci.yml
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -75,9 +78,9 @@ jobs:
       - name: Logowanie do GHCR
         run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
       - name: Pobranie obrazów z rejestru
-        run: docker compose pull
+        run: docker compose pull backend frontend
       - name: Uruchomienie całego projektu
-        run: docker compose up -d --wait --no-build
+        run: docker compose up -d --wait
       - name: Test dymny - zapytania przez frontend, jak z przeglądarki
         run: |
           curl --fail -sS http://localhost:8080/ > /dev/null
@@ -98,11 +101,10 @@ jobs:
     steps:
       - name: Logowanie do GHCR
         run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-      - name: Nadanie tagu latest zweryfikowanym obrazom
+      - name: Tag latest dla obrazów, które przeszły weryfikację
         run: |
-          for SERVICE in backend frontend; do
-            IMAGE="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/breach-checker-$SERVICE"
-            docker pull "$IMAGE:$GITHUB_SHA"
-            docker tag "$IMAGE:$GITHUB_SHA" "$IMAGE:latest"
-            docker push "$IMAGE:latest"
+          OWNER="${GITHUB_REPOSITORY_OWNER,,}"
+          for name in breach-checker-backend breach-checker-frontend; do
+            # Nowy tag w rejestrze dla istniejącego obrazu - bez pobierania warstw
+            docker buildx imagetools create -t "ghcr.io/$OWNER/$name:latest" "ghcr.io/$OWNER/$name:$GITHUB_SHA"
           done
